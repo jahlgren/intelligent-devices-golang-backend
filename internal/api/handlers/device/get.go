@@ -1,0 +1,51 @@
+package device
+
+import (
+	"context"
+	"encoding/json"
+	service "goapi/internal/api/service/device"
+	"log"
+	"net/http"
+	"strconv"
+	"time"
+)
+
+// * The GET method retrieves all resources identified by a URI *
+// * curl -X GET http://127.0.0.1:8080/devices -i -u admin:password -H "Content-Type: application/json"
+func GetHandler(w http.ResponseWriter, r *http.Request, logger *log.Logger, ds service.DeviceService) {
+	page, err := strconv.Atoi(r.URL.Query().Get("page"))
+	if err != nil {
+		if err == err.(*strconv.NumError) {
+			// * There was no page specified, so we default to 0 *
+			page = 0
+		} else {
+			// * Invalid page specified, return a 400 status code *
+			w.WriteHeader(http.StatusBadRequest)
+			w.Write([]byte(`{"error": "Invalid page specified."}`))
+			return
+		}
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	defer cancel()
+
+	devices, err := ds.ReadMany(page, 10, ctx)
+	if err != nil {
+		logger.Println("Could not get devices:", err, devices)
+		http.Error(w, "Internal Server error.", http.StatusInternalServerError)
+		return
+	}
+	if len(devices) == 0 {
+		w.WriteHeader(http.StatusNotFound)
+		w.Write([]byte(`{"error": "Resource not found."}`))
+		return
+	}
+
+	// * Return the data to the user as JSON with a 200 OK status code
+	w.WriteHeader(http.StatusOK)
+	if err := json.NewEncoder(w).Encode(devices); err != nil {
+		logger.Println("Error encoding devices:", err, devices)
+		http.Error(w, "Internal Server error.", http.StatusInternalServerError)
+		return
+	}
+}
